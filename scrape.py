@@ -321,7 +321,7 @@ def main():
       "period_game_days":total,"period_game_days_played":played,
       "period_game_days_remaining":total-played if total is not None and played is not None else None,
       "source_status":{"hockeygm":"Official Hockey GM team filters","nhl_rosters":"NHL API (cross-check only)",
-                       "nhl_schedule":"NHL API","roster_matches":matched,
+                       "nhl_schedule":"NHL API","dailyfaceoff":"Daily Faceoff embedded starting-goalie data","roster_matches":matched,
                        "players_by_hgm_team":per_team_counts,
                        "period_days":"official NHL schedule page",
                        "note":"Player team comes directly from Hockey GM. games_remaining is the NHL franchise team's remaining NHL games in this Hockey GM period; it does not confirm individual availability."},
