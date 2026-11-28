@@ -58,39 +58,56 @@ def fetch_hgm_pages():
         page.locator("#player_position").select_option(label="Kaikki")
         page.wait_for_timeout(2500)
         team_inputs = page.locator('input[type="checkbox"]')
-        meta = team_inputs.evaluate_all("els => els.map((e,i) => ({i, value:e.value, label:e.parentElement?.innerText?.trim()}))")
-        indexes = {}
-        for item in meta:
-            label = clean(item.get("label", ""))
-            if label in TEAM_CODES:
-                indexes[label] = item["i"]
+        meta = team_inputs.evaluate_all("els => els.map((e,i) => ({i, label:e.parentElement?.innerText?.trim()}))")
+        indexes = {clean(item.get("label","")):item["i"] for item in meta if clean(item.get("label","")) in TEAM_CODES}
         missing = sorted(set(TEAM_CODES) - set(indexes))
         if missing:
             browser.close()
             raise RuntimeError("Hockey GM team checkboxes missing: " + ", ".join(missing) + ". Existing data was preserved.")
         period_soup = BeautifulSoup(page.content(), "html.parser")
+        def table_row_count():
+            return page.locator("table").evaluate_all("ts => ts.reduce((n,t) => n + Math.max(0,t.querySelectorAll('tr').length - 1),0)")
+        all_count = table_row_count()
+        print(f"Hockey GM all-position baseline: {all_count} rows")
+        if all_count < 500:
+            browser.close()
+            raise RuntimeError("Hockey GM all-position list did not load completely. Existing data was preserved.")
         for team in TEAM_CODES:
             team_inputs = page.locator('input[type="checkbox"]')
             for other in TEAM_CODES:
                 cb = team_inputs.nth(indexes[other])
-                try:
-                    if other != team and cb.is_checked():
-                        cb.evaluate("(el) => { el.checked = false; el.dispatchEvent(new Event('change', {bubbles:true})); }")
-                except Exception:
-                    pass
-            cb = team_inputs.nth(indexes[team])
+                if other != team and cb.is_checked():
+                    cb.evaluate("(el) => el.click()")
+                    page.wait_for_timeout(250)
+            cb = page.locator('input[type="checkbox"]').nth(indexes[team])
             if not cb.is_checked():
-                cb.evaluate("(el) => { el.checked = true; el.dispatchEvent(new Event('change', {bubbles:true})); }")
-            page.wait_for_timeout(900)
-            html = page.content()
-            pages[team] = html
-            soup = BeautifulSoup(html, "html.parser")
-            count = sum(max(0, len(t.find_all("tr")) - 1) for t in soup.find_all("table"))
-            print(f"Hockey GM {team}: captured page, table rows approx {count}")
+                cb.evaluate("(el) => el.click()")
+            try:
+                page.wait_for_function(
+                    "() => { const n = Array.from(document.querySelectorAll('table')).reduce((v,t) => v + Math.max(0,t.querySelectorAll('tr').length - 1),0); return n > 0 && n < 100; }",
+                    timeout=12000
+                )
+            except Exception:
+                current = table_row_count()
+                browser.close()
+                raise RuntimeError(f"Hockey GM filter for {team} did not narrow the list (rows={current}). Existing data was preserved.")
+            count = table_row_count()
+            if count > 100:
+                browser.close()
+                raise RuntimeError(f"Hockey GM filter for {team} returned {count} rows, expected one team. Existing data was preserved.")
+            pages[team] = page.content()
+            print(f"Hockey GM {team}: {count} filtered rows")
             cb = page.locator('input[type="checkbox"]').nth(indexes[team])
             if cb.is_checked():
-                cb.evaluate("(el) => { el.checked = false; el.dispatchEvent(new Event('change', {bubbles:true})); }")
-            page.wait_for_timeout(250)
+                cb.evaluate("(el) => el.click()")
+            try:
+                page.wait_for_function(
+                    f"() => Array.from(document.querySelectorAll('table')).reduce((v,t) => v + Math.max(0,t.querySelectorAll('tr').length - 1),0) >= {all_count - 5}",
+                    timeout=10000
+                )
+            except Exception:
+                browser.close()
+                raise RuntimeError(f"Hockey GM filter for {team} could not be reset. Existing data was preserved.")
         browser.close()
     return pages, period_soup
 
