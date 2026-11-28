@@ -66,6 +66,9 @@ def fetch_hgm_pages():
                     break
             except Exception:
                 pass
+        print("HGM POSITION OPTIONS:", json.dumps(page.locator("#player_position option").all_text_contents(), ensure_ascii=False))
+        page.locator("#player_position").select_option(label="Kaikki")
+        page.wait_for_timeout(3000)
         soup = BeautifulSoup(page.content(), "html.parser")
         for ti, table in enumerate(soup.find_all("table")):
             trs = table.find_all("tr")
@@ -74,7 +77,7 @@ def fetch_hgm_pages():
                 for bi, body in enumerate(table.find_all("tbody", recursive=False)):
                     br = body.find_all("tr", recursive=False)
                     print("HGM TBODY", bi, "rows", len(br), "first", json.dumps([[clean(x.get_text(" ", strip=True)) for x in tr.find_all(["td", "th"])] for tr in br[:3]], ensure_ascii=False))
-                print("HGM ROW ATTRS", json.dumps([{"i":i,"attrs":tr.attrs,"text":clean(tr.get_text(" ",strip=True))[:100]} for i,tr in enumerate(trs[:80])], ensure_ascii=False))
+                print("HGM ROW ATTRS", json.dumps([{"i":i,"attrs":tr.attrs,"text":clean(tr.get_text(" ",strip=True))[:100]} for i,tr in enumerate(trs[:12])], ensure_ascii=False))
         browser.close()
         return soup
 
