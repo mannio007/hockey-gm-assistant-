@@ -264,7 +264,8 @@ def fetch_team_games(code, today, period_start, period_end, season):
                and g.get("gameState","") not in ("OFF","FINAL","F"))
 
 def main():
-    inspect_dailyfaceoff_goalies()\n    inspect_gmkoutsi_periods()
+    inspect_dailyfaceoff_goalies()
+    inspect_gmkoutsi_periods()
     players,soup,per_team_counts=parse_hgm()
     today=datetime.now(ZoneInfo("Europe/Helsinki")).date()
     period_info=fetch_period_info()
