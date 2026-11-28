@@ -199,56 +199,35 @@ def fetch_nhl_rosters():
 
 
 def fetch_dailyfaceoff_goalies():
-    """Read the current Daily Faceoff slate; never invent an unlisted starter."""
+    """Read structured game/goalie data embedded in Daily Faceoff's page."""
     url = "https://www.dailyfaceoff.com/starting-goalies"
     r = SESSION.get(url, timeout=40)
     r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
-    lines = [clean(x) for x in soup.get_text("\n").splitlines() if clean(x)]
+    script = soup.find("script", id="__NEXT_DATA__")
+    if not script or not script.string:
+        raise RuntimeError("Daily Faceoff embedded game data was not found.")
+    page_data = json.loads(script.string)
+    games_data = page_data.get("props", {}).get("pageProps", {}).get("data", [])
     games = []
-    match_re = re.compile(r"^(.+?)\s+at\s+(.+?)$", re.I)
-    time_re = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
-    statuses = {"Confirmed", "Likely", "Unconfirmed"}
-    for i, line in enumerate(lines):
-        match = match_re.match(line)
-        if not match:
+    for item in games_data:
+        if not isinstance(item, dict):
             continue
-        away, home = match.groups()
-        end = next((j for j in range(i + 1, len(lines)) if match_re.match(lines[j])), len(lines))
-        block = lines[i + 1:end]
-        game_time = next((x for x in block if time_re.match(x)), None)
-        goalie_names, goalie_statuses = [], []
-        for j, value in enumerate(block):
-            if value not in statuses:
-                continue
-            goalie_statuses.append(value)
-            name = None
-            for k in range(j - 1, max(-1, j - 9), -1):
-                candidate = re.sub(r"^Image:\s*", "", block[k]).strip()
-                if (not candidate or candidate in statuses or candidate == "Show More"
-                    or time_re.match(candidate) or re.match(r"^(W-L-OTL|GAA:|SV%:|SO:|Cap|Length|Expires)", candidate)
-                    or candidate.isdigit()):
-                    continue
-                if candidate.lower() in ("line combos", "news", "stats", "schedule"):
-                    continue
-                name = candidate
-                break
-            goalie_names.append(name)
-        if not goalie_names and not goalie_statuses:
+        game_time = item.get("dateGmt")
+        if not game_time:
             continue
-        # The page lists the away goalie first and the home goalie second.
-        while len(goalie_names) < 2:
-            goalie_names.append(None)
-        while len(goalie_statuses) < 2:
-            goalie_statuses.append("Unconfirmed")
         games.append({
-            "away_team": away, "home_team": home, "game_time_utc": game_time,
-            "away_goalie": goalie_names[0], "away_status": goalie_statuses[0],
-            "home_goalie": goalie_names[1], "home_status": goalie_statuses[1],
+            "away_team": item.get("awayTeamName"),
+            "home_team": item.get("homeTeamName"),
+            "game_time_utc": game_time,
+            "away_goalie": item.get("awayGoalieName"),
+            "away_status": item.get("awayNewsStrengthName") or "Unconfirmed",
+            "home_goalie": item.get("homeGoalieName"),
+            "home_status": item.get("homeNewsStrengthName") or "Unconfirmed",
         })
     if not games:
-        raise RuntimeError("Daily Faceoff page loaded, but no game/goalie cards were recognized.")
-    print(f"Daily Faceoff: parsed {len(games)} games from {url}")
+        raise RuntimeError("Daily Faceoff page loaded, but no scheduled games were found.")
+    print(f"Daily Faceoff: parsed {len(games)} games from embedded page data.")
     for game in games:
         print("DFO_GAME", game["away_team"], "at", game["home_team"],
               "|", game["away_goalie"], game["away_status"],
