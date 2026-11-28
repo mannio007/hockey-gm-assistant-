@@ -33,5 +33,6 @@ jobs:
             echo "No goalie data changes."
           else
             git commit -m "Update NHL starting goalies"
+            git pull --rebase origin main
             git push
           fi
