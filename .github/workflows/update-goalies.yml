@@ -9,6 +9,10 @@ on:
       - "goalies.py"
       - ".github/workflows/update-goalies.yml"
 
+concurrency:
+  group: hockey-gm-shared-data-refresh
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
