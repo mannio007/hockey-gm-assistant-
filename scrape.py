@@ -27,12 +27,12 @@ TEAM_CODES = {
 CODE_TO_NAME = {v:k for k,v in TEAM_CODES.items()}
 
 def clean(s):
-    return re.sub(r"\\s+", " ", (s or "").replace("\\xa0"," ")).strip()
+    return re.sub(r"\s+", " ", (s or "").replace("\xa0"," ")).strip()
 
 def num(s):
     s=clean(s).replace("€","").replace("EUR","").replace(" ","").replace(",",".")
     if not s: return None
-    m=re.search(r"-?\\d+(?:\\.\\d+)?", s)
+    m=re.search(r"-?\d+(?:\.\d+)?", s)
     if not m: return None
     v=float(m.group())
     return int(v) if v.is_integer() else v
@@ -135,7 +135,7 @@ def main():
             remaining[code]=None
     for p in players: p["games_remaining"]=remaining.get(p.get("team_code"))
     text=clean(soup.get_text(" ",strip=True))
-    m=re.search(r"(\\d+)\\s*/\\s*(\\d+)\\s*pelipäivää pelattu",text,re.I)
+    m=re.search(r"(\d+)\s*/\s*(\d+)\s*pelipäivää pelattu",text,re.I)
     played=int(m.group(1)) if m else None
     total=int(m.group(2)) if m else None
     payload={"updated_at":datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds"),
