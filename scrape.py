@@ -136,6 +136,7 @@ def parse_hgm_table(html, team):
         name_i = col("pelaaja", "player", "nimi")
         price_i = col("arvo", "hinta", "price")
         points_i = col("hgmp", "hgm-piste", "hgm piste", "pisteet")
+        print("HGM_TABLE_HEADER", team, header, "indices", {"name":name_i,"price":price_i,"points":points_i,"games":games_i})
         games_i = next((i for i, x in enumerate(header) if x.strip() == "o"), col("ottelut", "games"))
         for tr in trs[header_idx + 1:]:
             cells = [clean(c.get_text(" ", strip=True)) for c in tr.find_all(["td", "th"])]
@@ -147,6 +148,7 @@ def parse_hgm_table(html, team):
                 continue
             price = num(cells[price_i]) if price_i is not None and price_i < len(cells) else None
             points = num(cells[points_i]) if points_i is not None and points_i < len(cells) else None
+            if "matheson" in name.lower(): print("HGM_MATHESON_RAW", team, cells, "parsed_points", points)
             gp = num(cells[games_i]) if games_i is not None and games_i < len(cells) else None
             if price is None and points is None:
                 continue
