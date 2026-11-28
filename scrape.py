@@ -136,8 +136,8 @@ def parse_hgm_table(html, team):
         name_i = col("pelaaja", "player", "nimi")
         price_i = col("arvo", "hinta", "price")
         points_i = col("hgmp", "hgm-piste", "hgm piste", "pisteet")
-        print("HGM_TABLE_HEADER", team, header, "indices", {"name":name_i,"price":price_i,"points":points_i,"games":games_i})
         games_i = next((i for i, x in enumerate(header) if x.strip() == "o"), col("ottelut", "games"))
+        print("HGM_TABLE_HEADER", team, header, "indices", {"name":name_i,"price":price_i,"points":points_i,"games":games_i})
         for tr in trs[header_idx + 1:]:
             cells = [clean(c.get_text(" ", strip=True)) for c in tr.find_all(["td", "th"])]
             ni = name_i if name_i is not None else 0
