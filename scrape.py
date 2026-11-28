@@ -70,10 +70,11 @@ def fetch_hgm_pages():
         for ti, table in enumerate(soup.find_all("table")):
             trs = table.find_all("tr")
             if trs:
-                print("HGM TABLE SAMPLE", ti, json.dumps([
-                    [clean(x.get_text(" ", strip=True)) for x in tr.find_all(["td", "th"])]
-                    for tr in trs[:45]
-                ], ensure_ascii=False))
+                print("HGM TABLE META", ti, "tbodies", len(table.find_all("tbody", recursive=False)))
+                for bi, body in enumerate(table.find_all("tbody", recursive=False)):
+                    br = body.find_all("tr", recursive=False)
+                    print("HGM TBODY", bi, "rows", len(br), "first", json.dumps([[clean(x.get_text(" ", strip=True)) for x in tr.find_all(["td", "th"])] for tr in br[:3]], ensure_ascii=False))
+                print("HGM ROW ATTRS", json.dumps([{"i":i,"attrs":tr.attrs,"text":clean(tr.get_text(" ",strip=True))[:100]} for i,tr in enumerate(trs[:80])], ensure_ascii=False))
         browser.close()
         return soup
 
