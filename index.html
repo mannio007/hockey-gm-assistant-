@@ -54,7 +54,23 @@ tbody td:last-child{border-bottom:0}
 <script>
 let data={players:[]};
 const fmt=v=>v==null?"—":Number(v).toLocaleString("fi-FI");
-async function load(){try{const r=await fetch("./data/players.json?"+Date.now());if(!r.ok)throw 0;data=await r.json();document.getElementById("days").textContent=data.period_game_days_remaining??"—";document.getElementById("played").textContent=data.period_game_days_played??"—";document.getElementById("left").textContent=data.period_game_days_remaining??"—";document.getElementById("stamp").textContent=data.updated_at?"Päivitetty "+new Date(data.updated_at).toLocaleString("fi-FI"):"Tietojen päivitystä ei ole vielä tehty.";const teams=[...new Set(data.players.map(p=>p.team).filter(Boolean))].sort();document.getElementById("team").innerHTML='<option value="">Kaikki joukkueet</option>'+teams.map(t=>`<option>${t}</option>`).join("");renderGoalies();render()}catch(e){document.getElementById("stamp").textContent="Tietoja ei saatu ladattua. Tarkista GitHub Actions -päivitys."}}
+async function load(){
+ try{
+  const r=await fetch("./data/players.json?"+Date.now());if(!r.ok)throw 0;
+  data=await r.json();
+  try{
+   const gr=await fetch("./data/goalies.json?"+Date.now());
+   if(gr.ok){const gd=await gr.json();data.goalies=gd.games||[];data.goalies_updated_at=gd.updated_at||null;}
+  }catch(e){data.goalies=[];data.goalies_updated_at=null;}
+  document.getElementById("days").textContent=data.period_game_days_remaining??"—";
+  document.getElementById("played").textContent=data.period_game_days_played??"—";
+  document.getElementById("left").textContent=data.period_game_days_remaining??"—";
+  document.getElementById("stamp").textContent=data.updated_at?"Päivitetty "+new Date(data.updated_at).toLocaleString("fi-FI"):"Tietojen päivitystä ei ole vielä tehty.";
+  const teams=[...new Set(data.players.map(p=>p.team).filter(Boolean))].sort();
+  document.getElementById("team").innerHTML='<option value="">Kaikki joukkueet</option>'+teams.map(t=>'<option>'+esc(t)+'</option>').join("");
+  renderGoalies();render();
+ }catch(e){document.getElementById("stamp").textContent="Tietoja ei saatu ladattua. Tarkista GitHub Actions -päivitys."}
+}
 function renderGoalies(){
  const track=document.getElementById('goalie-track'),items=Array.isArray(data.goalies)?data.goalies:[];
  document.getElementById('goalie-updated').textContent=data.goalies_updated_at?'Päivitetty '+new Date(data.goalies_updated_at).toLocaleString('fi-FI'):'DailyFaceoff';
