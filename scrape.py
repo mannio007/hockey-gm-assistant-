@@ -197,6 +197,31 @@ def fetch_nhl_rosters():
     # Keep only unambiguous matches; do not guess for duplicate names.
     return {k:v[0] for k,v in found.items() if len(v)==1}
 
+
+def inspect_dailyfaceoff_goalies():
+    """Temporary diagnostic: inspect Daily Faceoff's current starting-goalie page structure."""
+    url = "https://www.dailyfaceoff.com/starting-goalies"
+    r = SESSION.get(url, timeout=40)
+    print(f"DAILYFACEOFF HTTP {r.status_code}; bytes={len(r.text)}")
+    soup = BeautifulSoup(r.text, "html.parser")
+    print("DAILYFACEOFF TITLE:", clean(soup.title.get_text(" ", strip=True)) if soup.title else "none")
+    text = clean(soup.get_text(" ", strip=True))
+    print("DAILYFACEOFF TEXT SAMPLE:", text[:9000])
+    print("DAILYFACEOFF GOALIE STRUCTURES:")
+    for el in soup.find_all(["article", "section", "div"]):
+        cls = " ".join(el.get("class", []))
+        txt = clean(el.get_text(" ", strip=True))
+        if len(txt) < 80 or len(txt) > 1600:
+            continue
+        if re.search(r"Confirmed|Unconfirmed|Likely|Probable", txt, re.I) and re.search(r" at | vs |Starting", txt, re.I):
+            print("CARD", el.name, cls[:200], txt[:800])
+            if len(txt) > 800:
+                continue
+    for script in soup.find_all("script"):
+        body = script.string or script.get_text()
+        if body and re.search(r"starting.?goal|goalie|matchup", body, re.I):
+            print("DATA SCRIPT", script.get("id"), script.get("type"), (body or "")[:5000])
+
 def inspect_gmkoutsi_periods():
     url = "https://gmkoutsi.com/nhl-pelipaivakalenteri/"
     r = SESSION.get(url, timeout=30)
@@ -246,7 +271,7 @@ def fetch_team_games(code, today, period_start, period_end, season):
                and g.get("gameState","") not in ("OFF","FINAL","F"))
 
 def main():
-    inspect_gmkoutsi_periods()
+    inspect_dailyfaceoff_goalies()\n    inspect_gmkoutsi_periods()
     players,soup,per_team_counts=parse_hgm()
     today=datetime.now(ZoneInfo("Europe/Helsinki")).date()
     period_info=fetch_period_info()
