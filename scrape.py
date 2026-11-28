@@ -199,29 +199,22 @@ def fetch_nhl_rosters():
 
 
 def inspect_dailyfaceoff_goalies():
-    """Temporary diagnostic: inspect Daily Faceoff's current starting-goalie page structure."""
+    """Inspect Daily Faceoff text and embedded page data before wiring the live ticker."""
     url = "https://www.dailyfaceoff.com/starting-goalies"
     r = SESSION.get(url, timeout=40)
-    print(f"DAILYFACEOFF HTTP {r.status_code}; bytes={len(r.text)}")
+    r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
+    print(f"DAILYFACEOFF HTTP {r.status_code}; bytes={len(r.text)}")
     print("DAILYFACEOFF TITLE:", clean(soup.title.get_text(" ", strip=True)) if soup.title else "none")
-    text = clean(soup.get_text(" ", strip=True))
-    print("DAILYFACEOFF TEXT SAMPLE:", text[:9000])
-    print("DAILYFACEOFF GOALIE STRUCTURES:")
-    for el in soup.find_all(["article", "section", "div"]):
-        cls = " ".join(el.get("class", []))
-        txt = clean(el.get_text(" ", strip=True))
-        if len(txt) < 80 or len(txt) > 1600:
-            continue
-        if re.search(r"Confirmed|Unconfirmed|Likely|Probable", txt, re.I) and re.search(r" at | vs |Starting", txt, re.I):
-            print("CARD", el.name, cls[:200], txt[:800])
-            if len(txt) > 800:
-                continue
+    lines = [clean(x) for x in soup.get_text("\\n").splitlines() if clean(x)]
+    print("DAILYFACEOFF LINES:")
+    for line in lines[:180]:
+        if len(line) <= 180:
+            print("DFO_LINE", line)
     for script in soup.find_all("script"):
         body = script.string or script.get_text()
-        if body and re.search(r"starting.?goal|goalie|matchup", body, re.I):
-            print("DATA SCRIPT", script.get("id"), script.get("type"), (body or "")[:5000])
-
+        if body and ("__NEXT_DATA__" in str(script) or "startingGoalies" in body or "starting-goalies" in body):
+            print("DFO_DATA_SCRIPT", script.get("id"), script.get("type"), (body or "")[:12000])
 def inspect_gmkoutsi_periods():
     url = "https://gmkoutsi.com/nhl-pelipaivakalenteri/"
     r = SESSION.get(url, timeout=30)
