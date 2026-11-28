@@ -21,8 +21,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
-        run: pip install requests beautifulsoup4
+      - name: Install Python dependencies
+        run: pip install requests beautifulsoup4 playwright
+
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
 
       - name: Fetch player data
         run: python scrape.py
