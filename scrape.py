@@ -197,6 +197,24 @@ def fetch_nhl_rosters():
     # Keep only unambiguous matches; do not guess for duplicate names.
     return {k:v[0] for k,v in found.items() if len(v)==1}
 
+def inspect_gmkoutsi_periods():
+    url = "https://gmkoutsi.com/nhl-pelipaivakalenteri/"
+    r = SESSION.get(url, timeout=30)
+    r.raise_for_status()
+    soup = BeautifulSoup(r.text, "html.parser")
+    print("GMKOUTSI PERIOD BUTTONS:")
+    for el in soup.find_all(["button", "a", "input"]):
+        label = clean(el.get_text(" ", strip=True) or el.get("value", ""))
+        if re.search(r"Jakso|Playoff", label, re.I):
+            print(str(el)[:1200])
+    print("GMKOUTSI PERIOD RELATED SCRIPT:")
+    for script in soup.find_all("script"):
+        src = script.get("src", "")
+        body = script.string or script.get_text()
+        if re.search(r"jakso|period|pelipaiva|pelipäiv", src + " " + body, re.I):
+            print("SCRIPT", src, (body or "")[:5000])
+    return soup
+
 def fetch_period_info():
     """Read the active Hockey GM period and its official date range from the NHL schedule page."""
     r = SESSION.get("https://hockeygm.fi/nhl/", timeout=30)
@@ -228,6 +246,7 @@ def fetch_team_games(code, today, period_start, period_end, season):
                and g.get("gameState","") not in ("OFF","FINAL","F"))
 
 def main():
+    inspect_gmkoutsi_periods()
     players,soup,per_team_counts=parse_hgm()
     today=datetime.now(ZoneInfo("Europe/Helsinki")).date()
     period_info=fetch_period_info()
