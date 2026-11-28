@@ -1,5 +1,125 @@
 {
-  "updated_at": "2026-11-28T23:34:11+02:00",
+  "updated_at": "2026-11-28T23:50:19+02:00",
+  "goalies": [
+    {
+      "away_team": "Montreal Canadiens",
+      "home_team": "Vegas Golden Knights",
+      "game_time_utc": "2026-11-28T21:00:00.000Z",
+      "away_goalie": "Jakub Dobes",
+      "away_status": "Confirmed",
+      "home_goalie": "Adin Hill",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "Tampa Bay Lightning",
+      "home_team": "Florida Panthers",
+      "game_time_utc": "2026-11-28T23:00:00.000Z",
+      "away_goalie": "Andrei Vasilevskiy",
+      "away_status": "Confirmed",
+      "home_goalie": "Akira Schmid",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "Winnipeg Jets",
+      "home_team": "New Jersey Devils",
+      "game_time_utc": "2026-11-29T00:00:00.000Z",
+      "away_goalie": "Nico Daws",
+      "away_status": "Confirmed",
+      "home_goalie": "Connor Hellebuyck",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "Nashville Predators",
+      "home_team": "Detroit Red Wings",
+      "game_time_utc": "2026-11-29T00:00:00.000Z",
+      "away_goalie": "Justus Annunen",
+      "away_status": "Unconfirmed",
+      "home_goalie": "Daniil Tarasov",
+      "home_status": "Unconfirmed"
+    },
+    {
+      "away_team": "Calgary Flames",
+      "home_team": "New York Rangers",
+      "game_time_utc": "2026-11-29T00:00:00.000Z",
+      "away_goalie": "Dustin Wolf",
+      "away_status": "Unconfirmed",
+      "home_goalie": "Joonas Korpisalo",
+      "home_status": "Likely"
+    },
+    {
+      "away_team": "Washington Capitals",
+      "home_team": "St Louis Blues",
+      "game_time_utc": "2026-11-29T00:00:00.000Z",
+      "away_goalie": "Charlie Lindgren",
+      "away_status": "Unconfirmed",
+      "home_goalie": "Jordan Binnington",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "Ottawa Senators",
+      "home_team": "Carolina Hurricanes",
+      "game_time_utc": "2026-11-29T00:00:00.000Z",
+      "away_goalie": "Samuel Ersson",
+      "away_status": "Unconfirmed",
+      "home_goalie": "Pyotr Kochetkov",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "Toronto Maple Leafs",
+      "home_team": "Pittsburgh Penguins",
+      "game_time_utc": "2026-11-29T00:00:00.000Z",
+      "away_goalie": "Sergei Bobrovsky",
+      "away_status": "Confirmed",
+      "home_goalie": "Arturs Silovs",
+      "home_status": "Unconfirmed"
+    },
+    {
+      "away_team": "New York Islanders",
+      "home_team": "Philadelphia Flyers",
+      "game_time_utc": "2026-11-29T00:30:00.000Z",
+      "away_goalie": "Ilya Sorokin",
+      "away_status": "Confirmed",
+      "home_goalie": "Joseph Woll",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "Utah Mammoth",
+      "home_team": "Dallas Stars",
+      "game_time_utc": "2026-11-29T01:00:00.000Z",
+      "away_goalie": "Sebastian Cossa",
+      "away_status": "Likely",
+      "home_goalie": "Jake Oettinger",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "San Jose Sharks",
+      "home_team": "Colorado Avalanche",
+      "game_time_utc": "2026-11-29T02:00:00.000Z",
+      "away_goalie": "Alex Nedeljkovic",
+      "away_status": "Unconfirmed",
+      "home_goalie": "Scott Wedgewood",
+      "home_status": "Likely"
+    },
+    {
+      "away_team": "Anaheim Ducks",
+      "home_team": "Los Angeles Kings",
+      "game_time_utc": "2026-11-29T02:00:00.000Z",
+      "away_goalie": "Lukas Dostal",
+      "away_status": "Confirmed",
+      "home_goalie": "Anton Forsberg",
+      "home_status": "Confirmed"
+    },
+    {
+      "away_team": "Edmonton Oilers",
+      "home_team": "Seattle Kraken",
+      "game_time_utc": "2026-11-29T03:00:00.000Z",
+      "away_goalie": "Devon Levi",
+      "away_status": "Unconfirmed",
+      "home_goalie": "Joey Daccord",
+      "home_status": "Unconfirmed"
+    }
+  ],
+  "goalies_updated_at": "2026-11-28T23:49:03+02:00",
   "period": {
     "number": 2,
     "start": "2026-11-02",
@@ -12,7 +132,8 @@
     "hockeygm": "Official Hockey GM team filters",
     "nhl_rosters": "NHL API (cross-check only)",
     "nhl_schedule": "NHL API",
-    "roster_matches": 772,
+    "dailyfaceoff": "Daily Faceoff embedded starting-goalie data",
+    "roster_matches": 773,
     "players_by_hgm_team": {
       "Anaheim": 31,
       "Boston": 24,
