@@ -48,38 +48,34 @@ def num(s):
     return int(v) if v.is_integer() else v
 
 def fetch_hgm_pages():
-    """Load each team's player list using Hockey GM's own team filter."""
-    pages = {}
-    period_soup = None
+    """Load Hockey GM's all-teams player list, grouped by the site's own team headings."""
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(locale="fi-FI")
         page.goto(HGM_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(7000)
-        selects = page.locator("select")
-        select_info = selects.evaluate_all("els => els.map(e => ({id:e.id, name:e.name, options:Array.from(e.options).map(o => o.textContent.trim())}))")
-        print("HGM SELECT DEBUG:", json.dumps(select_info, ensure_ascii=False))
-        team_select = None
-        for i in range(selects.count()):
-            options = selects.nth(i).locator("option").all_text_contents()
-            labels = [clean(x) for x in options]
-            if all(any(team.lower() in label.lower() for label in labels) for team in ("Anaheim", "Boston", "Winnipeg")):
-                team_select = selects.nth(i)
-                break
-        if team_select is None:
-            browser.close()
-            raise RuntimeError("Hockey GM native team filter was not found. Existing data was preserved.")
-        period_soup = BeautifulSoup(page.content(), "html.parser")
-        for team in TEAM_CODES:
+        link_texts = [clean(x) for x in page.locator("a").all_text_contents()]
+        print("HGM TEAM LINKS:", json.dumps([x for x in link_texts if "joukkue" in x.lower()], ensure_ascii=False))
+        for i in range(page.locator("a").count()):
+            a = page.locator("a").nth(i)
             try:
-                team_select.select_option(label=team, timeout=10000)
-                page.wait_for_timeout(1200)
-                pages[team] = page.content()
-            except Exception as e:
-                browser.close()
-                raise RuntimeError(f"Could not load Hockey GM player list for {team}: {e}") from e
+                label = clean(a.inner_text(timeout=500)).lower()
+                if "kaikkien joukkueiden" in label or "kaikki joukkueet" in label:
+                    a.click(timeout=3000)
+                    page.wait_for_timeout(4000)
+                    break
+            except Exception:
+                pass
+        soup = BeautifulSoup(page.content(), "html.parser")
+        for ti, table in enumerate(soup.find_all("table")):
+            trs = table.find_all("tr")
+            if trs:
+                print("HGM TABLE SAMPLE", ti, json.dumps([
+                    [clean(x.get_text(" ", strip=True)) for x in tr.find_all(["td", "th"])]
+                    for tr in trs[:45]
+                ], ensure_ascii=False))
         browser.close()
-    return pages, period_soup
+        return soup
 
 def parse_hgm_table(html, team):
     soup = BeautifulSoup(html, "html.parser")
