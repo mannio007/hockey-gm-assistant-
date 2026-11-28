@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Read the JavaScript-rendered Hockey GM player search with Chromium."""
-import json, re, sys
+"""Fetch official Hockey GM player data and enrich it with NHL roster/schedule data."""
+import json, re, sys, unicodedata
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -25,14 +25,24 @@ TEAM_CODES = {
     "Winnipeg":"WPG",
 }
 CODE_TO_NAME = {v:k for k,v in TEAM_CODES.items()}
+SESSION = requests.Session()
+SESSION.headers.update(HEADERS)
 
 def clean(s):
-    return re.sub(r"\s+", " ", (s or "").replace("\xa0"," ")).strip()
+    return re.sub(r"\\s+", " ", (s or "").replace("\\xa0"," ")).strip()
+
+def norm_name(s):
+    s = unicodedata.normalize("NFKD", clean(s).casefold())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return " ".join(re.findall(r"[a-z0-9]+", s))
+
+def name_key(s):
+    return tuple(sorted(norm_name(s).split()))
 
 def num(s):
     s=clean(s).replace("€","").replace("EUR","").replace(" ","").replace(",",".")
     if not s: return None
-    m=re.search(r"-?\d+(?:\.\d+)?", s)
+    m=re.search(r"-?\\d+(?:\\.\\d+)?", s)
     if not m: return None
     v=float(m.group())
     return int(v) if v.is_integer() else v
@@ -43,7 +53,6 @@ def fetch_html():
         page=browser.new_page(locale="fi-FI")
         page.goto(HGM_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(7000)
-        # The all-teams link may load the grouped list without changing the URL.
         links=page.locator("a")
         for i in range(links.count()):
             a=links.nth(i)
@@ -95,11 +104,9 @@ def parse_hgm():
         for tr in trs[header_idx+1:]:
             cells=[clean(c.get_text(" ",strip=True)) for c in tr.find_all(["td","th"])]
             if not cells: continue
-            if name_i is None:
-                # On some layouts the player-name column has no visible heading.
-                name_i=0
-            if len(cells)<=name_i: continue
-            name=cells[name_i]
+            ni=name_i if name_i is not None else 0
+            if len(cells)<=ni: continue
+            name=cells[ni]
             if not name or name.lower() in ("pelaaja","player","kaikki"): continue
             price=num(cells[price_i]) if price_i is not None and price_i<len(cells) else None
             points=num(cells[points_i]) if points_i is not None and points_i<len(cells) else None
@@ -117,37 +124,72 @@ def parse_hgm():
         raise RuntimeError("Chromium loaded Hockey GM, but no player rows were recognized. Existing data was preserved.")
     return list(unique.values()), soup
 
-def fetch_team_games(code):
+def fetch_nhl_rosters():
+    """Map player names from Hockey GM's surname-first format to NHL current rosters."""
+    found={}
+    for code in TEAM_CODES.values():
+        url=f"https://api-web.nhle.com/v1/roster/{code}/current"
+        try:
+            r=SESSION.get(url,timeout=25); r.raise_for_status()
+            roster=r.json()
+            for group, pos in (("forwards","H"),("defensemen","P"),("goalies","M")):
+                for person in roster.get(group,[]):
+                    first=person.get("firstName",{})
+                    last=person.get("lastName",{})
+                    first=first.get("default","") if isinstance(first,dict) else str(first)
+                    last=last.get("default","") if isinstance(last,dict) else str(last)
+                    key=name_key(first+" "+last)
+                    if not key: continue
+                    entry={"team_code":code,"team":CODE_TO_NAME[code],"position":pos}
+                    found.setdefault(key,[]).append(entry)
+        except Exception as e:
+            print(f"Roster lookup failed for {code}: {e}",file=sys.stderr)
+    # Keep only unambiguous matches; do not guess for duplicate names.
+    return {k:v[0] for k,v in found.items() if len(v)==1}
+
+def fetch_team_games(code, today):
     url=f"https://api-web.nhle.com/v1/club-schedule-season/{code}/{SEASON}"
-    r=requests.get(url,headers=HEADERS,timeout=25); r.raise_for_status()
+    r=SESSION.get(url,timeout=25); r.raise_for_status()
     games=r.json().get("games",[])
-    today=date.today().isoformat()
     return sum(1 for g in games if PERIOD_START.isoformat() <= g.get("gameDate","") <= PERIOD_END.isoformat()
-               and g.get("gameDate","") >= today and g.get("gameState","") not in ("OFF","FINAL","F"))
+               and g.get("gameDate","") >= today.isoformat()
+               and g.get("gameState","") not in ("OFF","FINAL","F"))
 
 def main():
     players,soup=parse_hgm()
+    today=datetime.now(ZoneInfo("Europe/Helsinki")).date()
+    rosters=fetch_nhl_rosters()
+    matched=0
+    for p in players:
+        match=rosters.get(name_key(p["name"]))
+        if match:
+            p.update(match)
+            matched+=1
     remaining={}
     for code in sorted({p["team_code"] for p in players if p.get("team_code")}):
-        try: remaining[code]=fetch_team_games(code)
+        try: remaining[code]=fetch_team_games(code,today)
         except Exception as e:
             print(f"Schedule lookup failed for {code}: {e}",file=sys.stderr)
             remaining[code]=None
-    for p in players: p["games_remaining"]=remaining.get(p.get("team_code"))
+    for p in players:
+        p["games_remaining"]=remaining.get(p.get("team_code"))
+        if not p.get("team_code"):
+            p["schedule_source"]="NHL roster match not found"
     text=clean(soup.get_text(" ",strip=True))
-    m=re.search(r"(\d+)\s*/\s*(\d+)\s*pelipäivää pelattu",text,re.I)
+    m=re.search(r"(\\d+)\\s*/\\s*(\\d+)\\s*pelipäivää pelattu",text,re.I)
     played=int(m.group(1)) if m else None
     total=int(m.group(2)) if m else None
     payload={"updated_at":datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds"),
       "period":{"number":2,"start":PERIOD_START.isoformat(),"end":PERIOD_END.isoformat()},
       "period_game_days":total,"period_game_days_played":played,
       "period_game_days_remaining":total-played if total is not None and played is not None else None,
-      "source_status":{"hockeygm":"Chromium-rendered page","nhl_schedule":"NHL API",
+      "source_status":{"hockeygm":"Chromium-rendered page","nhl_rosters":"NHL API",
+                       "nhl_schedule":"NHL API","roster_matches":matched,
                        "period_days":"page text" if total is not None else "not found",
-                       "note":"games_remaining is team schedule remaining, not confirmed individual availability"},
+                       "note":"games_remaining is the team's remaining NHL games in this Hockey GM period; it does not confirm individual availability"},
       "players":players}
     OUT.parent.mkdir(parents=True,exist_ok=True)
     OUT.write_text(json.dumps(payload,ensure_ascii=False,indent=2),encoding="utf-8")
-    print(f"Saved {len(players)} Hockey GM player rows to {OUT}")
+    print(f"Saved {len(players)} Hockey GM player rows; matched {matched} to NHL teams; schedules for {len(remaining)} teams.")
 
 if __name__=="__main__": main()
