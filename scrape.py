@@ -66,7 +66,8 @@ def fetch_hgm_pages():
                     break
             except Exception:
                 pass
-        print("HGM POSITION OPTIONS:", json.dumps(page.locator("#player_position option").all_text_contents(), ensure_ascii=False))
+        print("HGM INPUT DEBUG:", json.dumps(page.locator("input").evaluate_all("els => els.map(e => ({type:e.type,id:e.id,name:e.name,value:e.value,checked:e.checked,aria:e.getAttribute('aria-label'),parent:e.parentElement?.innerText?.trim()?.slice(0,100)}))"), ensure_ascii=False))
+        print("HGM TEAM SELECT HTML:", page.locator("#player_teams").evaluate("e => e.parentElement.outerHTML.slice(0,6000)"))
         page.locator("#player_position").select_option(label="Kaikki")
         page.wait_for_timeout(3000)
         soup = BeautifulSoup(page.content(), "html.parser")
