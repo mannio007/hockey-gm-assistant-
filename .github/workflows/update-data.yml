@@ -2,6 +2,10 @@ name: Update Hockey GM data
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - "scrape.py"
+      - ".github/workflows/update-data.yml"
   schedule:
     - cron: "0 */4 * * *"
 
