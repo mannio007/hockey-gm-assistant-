@@ -311,7 +311,6 @@ def main():
         print(f"Daily Faceoff lookup failed: {e}", file=sys.stderr)
         goalies = []
         goalies_updated_at = None
-    inspect_gmkoutsi_periods()
     players,soup,per_team_counts=parse_hgm()
     today=datetime.now(ZoneInfo("Europe/Helsinki")).date()
     period_info=fetch_period_info()
