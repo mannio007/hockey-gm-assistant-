@@ -48,39 +48,51 @@ def num(s):
     return int(v) if v.is_integer() else v
 
 def fetch_hgm_pages():
-    """Load Hockey GM's all-teams player list, grouped by the site's own team headings."""
+    """Fetch each team directly using Hockey GM's own team checkboxes."""
+    pages = {}
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(locale="fi-FI")
         page.goto(HGM_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(7000)
-        link_texts = [clean(x) for x in page.locator("a").all_text_contents()]
-        print("HGM TEAM LINKS:", json.dumps([x for x in link_texts if "joukkue" in x.lower()], ensure_ascii=False))
-        for i in range(page.locator("a").count()):
-            a = page.locator("a").nth(i)
-            try:
-                label = clean(a.inner_text(timeout=500)).lower()
-                if "kaikkien joukkueiden" in label or "kaikki joukkueet" in label:
-                    a.click(timeout=3000)
-                    page.wait_for_timeout(4000)
-                    break
-            except Exception:
-                pass
-        print("HGM INPUT DEBUG:", json.dumps(page.locator("input").evaluate_all("els => els.map(e => ({type:e.type,id:e.id,name:e.name,value:e.value,checked:e.checked,aria:e.getAttribute('aria-label'),parent:e.parentElement?.innerText?.trim()?.slice(0,100)}))"), ensure_ascii=False))
-        print("HGM TEAM SELECT HTML:", page.locator("#player_teams").evaluate("e => e.parentElement.outerHTML.slice(0,6000)"))
         page.locator("#player_position").select_option(label="Kaikki")
-        page.wait_for_timeout(3000)
-        soup = BeautifulSoup(page.content(), "html.parser")
-        for ti, table in enumerate(soup.find_all("table")):
-            trs = table.find_all("tr")
-            if trs:
-                print("HGM TABLE META", ti, "tbodies", len(table.find_all("tbody", recursive=False)))
-                for bi, body in enumerate(table.find_all("tbody", recursive=False)):
-                    br = body.find_all("tr", recursive=False)
-                    print("HGM TBODY", bi, "rows", len(br), "first", json.dumps([[clean(x.get_text(" ", strip=True)) for x in tr.find_all(["td", "th"])] for tr in br[:3]], ensure_ascii=False))
-                print("HGM ROW ATTRS", json.dumps([{"i":i,"attrs":tr.attrs,"text":clean(tr.get_text(" ",strip=True))[:100]} for i,tr in enumerate(trs[:12])], ensure_ascii=False))
+        page.wait_for_timeout(2500)
+        team_inputs = page.locator('input[type="checkbox"]')
+        meta = team_inputs.evaluate_all("els => els.map((e,i) => ({i, value:e.value, label:e.parentElement?.innerText?.trim()}))")
+        indexes = {}
+        for item in meta:
+            label = clean(item.get("label", ""))
+            if label in TEAM_CODES:
+                indexes[label] = item["i"]
+        missing = sorted(set(TEAM_CODES) - set(indexes))
+        if missing:
+            browser.close()
+            raise RuntimeError("Hockey GM team checkboxes missing: " + ", ".join(missing) + ". Existing data was preserved.")
+        period_soup = BeautifulSoup(page.content(), "html.parser")
+        for team in TEAM_CODES:
+            team_inputs = page.locator('input[type="checkbox"]')
+            for other in TEAM_CODES:
+                cb = team_inputs.nth(indexes[other])
+                try:
+                    if other != team and cb.is_checked():
+                        cb.uncheck(force=True)
+                except Exception:
+                    pass
+            cb = team_inputs.nth(indexes[team])
+            if not cb.is_checked():
+                cb.check(force=True)
+            page.wait_for_timeout(900)
+            html = page.content()
+            pages[team] = html
+            soup = BeautifulSoup(html, "html.parser")
+            count = sum(max(0, len(t.find_all("tr")) - 1) for t in soup.find_all("table"))
+            print(f"Hockey GM {team}: captured page, table rows approx {count}")
+            cb = page.locator('input[type="checkbox"]').nth(indexes[team])
+            if cb.is_checked():
+                cb.uncheck(force=True)
+            page.wait_for_timeout(250)
         browser.close()
-        return soup
+    return pages, period_soup
 
 def parse_hgm_table(html, team):
     soup = BeautifulSoup(html, "html.parser")
@@ -91,14 +103,17 @@ def parse_hgm_table(html, team):
             continue
         header_idx = None
         header = []
+        section = ""
         for hi, tr in enumerate(trs[:5]):
             h = [clean(c.get_text(" ", strip=True)).lower() for c in tr.find_all(["th", "td"])]
             joined = " ".join(h)
             if ("hgmp" in joined or "hgm" in joined) and ("arvo" in joined or "hinta" in joined):
                 header_idx, header = hi, h
+                section = clean(tr.get_text(" ", strip=True)).split()[0].lower()
                 break
         if header_idx is None:
             continue
+        position = "M" if section.startswith("maaliv") else ("P" if section.startswith("puolust") else "H")
         def col(*terms):
             for i, x in enumerate(header):
                 if any(term in x for term in terms):
@@ -108,7 +123,6 @@ def parse_hgm_table(html, team):
         price_i = col("arvo", "hinta", "price")
         points_i = col("hgmp", "hgm-piste", "hgm piste", "pisteet")
         games_i = col("o", "ottelut", "games")
-        pos_i = col("pelipaikka", "position")
         for tr in trs[header_idx + 1:]:
             cells = [clean(c.get_text(" ", strip=True)) for c in tr.find_all(["td", "th"])]
             ni = name_i if name_i is not None else 0
@@ -124,8 +138,8 @@ def parse_hgm_table(html, team):
                 continue
             players.append({
                 "name": name, "team": team, "team_code": TEAM_CODES[team],
-                "position": cells[pos_i] if pos_i is not None and pos_i < len(cells) else "",
-                "official_price_eur": price, "hgm_points": points, "games_played": gp,
+                "position": position, "official_price_eur": price,
+                "hgm_points": points, "games_played": gp,
                 "games_remaining": None, "schedule_source": "NHL team schedule"
             })
     return players
@@ -141,8 +155,9 @@ def parse_hgm():
             unique[(player["name"], player["team"])] = player
     if not unique:
         raise RuntimeError("Hockey GM team filters loaded, but no player rows were recognized. Existing data was preserved.")
-    if sum(per_team_counts.values()) == 0:
-        raise RuntimeError("No Hockey GM team player lists were parsed. Existing data was preserved.")
+    if any(count == 0 for count in per_team_counts.values()):
+        empty = [team for team, count in per_team_counts.items() if count == 0]
+        raise RuntimeError("No players parsed for Hockey GM teams: " + ", ".join(empty) + ". Existing data was preserved.")
     return list(unique.values()), period_soup, per_team_counts
 
 def fetch_nhl_rosters():
