@@ -57,16 +57,18 @@ def fetch_hgm_pages():
         page.goto(HGM_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(7000)
         selects = page.locator("select")
+        select_info = selects.evaluate_all("els => els.map(e => ({id:e.id, name:e.name, options:Array.from(e.options).map(o => o.textContent.trim())}))")
+        print("HGM SELECT DEBUG:", json.dumps(select_info, ensure_ascii=False))
         team_select = None
         for i in range(selects.count()):
             options = selects.nth(i).locator("option").all_text_contents()
             labels = [clean(x) for x in options]
-            if all(team in labels for team in ("Anaheim", "Boston", "Winnipeg")):
+            if all(any(team.lower() in label.lower() for label in labels) for team in ("Anaheim", "Boston", "Winnipeg")):
                 team_select = selects.nth(i)
                 break
         if team_select is None:
             browser.close()
-            raise RuntimeError("Hockey GM team filter was not found. Existing data was preserved.")
+            raise RuntimeError("Hockey GM native team filter was not found. Existing data was preserved.")
         period_soup = BeautifulSoup(page.content(), "html.parser")
         for team in TEAM_CODES:
             try:
