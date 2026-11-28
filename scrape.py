@@ -9,9 +9,6 @@ from bs4 import BeautifulSoup
 import requests
 
 HGM_URL = "https://hockeygm.fi/hockeygm/pelaajahaku"
-PERIOD_START = date(2026, 11, 5)
-PERIOD_END = date(2026, 12, 13)
-SEASON = "20262027"
 OUT = Path("data/players.json")
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 TEAM_CODES = {
@@ -55,9 +52,6 @@ def fetch_hgm_pages():
         page = browser.new_page(locale="fi-FI")
         page.goto(HGM_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(7000)
-        select_debug = page.locator("select").evaluate_all("els => els.map((e,i) => ({i,id:e.id,name:e.name,options:Array.from(e.options).map(o=>({text:o.textContent.trim(),value:o.value,selected:o.selected}))}))")
-        print("HGM SELECTS: " + json.dumps(select_debug, ensure_ascii=False))
-        print("HGM PERIOD TEXT: " + clean(page.locator("body").inner_text())[:1200])
         page.locator("#player_position").select_option(label="Kaikki")
         page.wait_for_timeout(2500)
         team_inputs = page.locator('input[type="checkbox"]')
@@ -203,22 +197,49 @@ def fetch_nhl_rosters():
     # Keep only unambiguous matches; do not guess for duplicate names.
     return {k:v[0] for k,v in found.items() if len(v)==1}
 
-def fetch_team_games(code, today):
-    url=f"https://api-web.nhle.com/v1/club-schedule-season/{code}/{SEASON}"
+def fetch_period_info():
+    """Read the active Hockey GM period and its official date range from the NHL schedule page."""
+    r = SESSION.get("https://hockeygm.fi/nhl/", timeout=30)
+    r.raise_for_status()
+    text = clean(BeautifulSoup(r.text, "html.parser").get_text(" ", strip=True))
+    current = re.search(r"(\d+)\.\s*Jakso:\s*(\d+)\s*/\s*(\d+)\s*pelipäivää pelattu", text, re.I)
+    bounds = re.search(
+        r"Jakso\s+(\d+)\s*\(\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*\)",
+        text, re.I
+    )
+    if not current or not bounds:
+        raise RuntimeError("Hockey GM active period number, game-day count, or date range could not be read. Existing data was preserved.")
+    number, played, total = map(int, current.groups())
+    if number != int(bounds.group(1)):
+        raise RuntimeError("Hockey GM period number did not match the schedule date range. Existing data was preserved.")
+    start = date(int(bounds.group(4)), int(bounds.group(3)), int(bounds.group(2)))
+    end = date(int(bounds.group(7)), int(bounds.group(6)), int(bounds.group(5)))
+    if end < start:
+        raise RuntimeError("Hockey GM period end date precedes its start date. Existing data was preserved.")
+    return {"number": number, "start": start, "end": end, "played": played, "total": total}
+
+
+def fetch_team_games(code, today, period_start, period_end, season):
+    url=f"https://api-web.nhle.com/v1/club-schedule-season/{code}/{season}"
     r=SESSION.get(url,timeout=25); r.raise_for_status()
     games=r.json().get("games",[])
-    return sum(1 for g in games if PERIOD_START.isoformat() <= g.get("gameDate","") <= PERIOD_END.isoformat()
+    return sum(1 for g in games if period_start.isoformat() <= g.get("gameDate","") <= period_end.isoformat()
                and g.get("gameDate","") >= today.isoformat()
                and g.get("gameState","") not in ("OFF","FINAL","F"))
 
 def main():
     players,soup,per_team_counts=parse_hgm()
     today=datetime.now(ZoneInfo("Europe/Helsinki")).date()
+    period_info=fetch_period_info()
+    period_start=period_info["start"]
+    period_end=period_info["end"]
+    season=f"{period_start.year}{period_start.year + 1}"
+    print(f"Hockey GM active period {period_info['number']}: {period_start} to {period_end}; {period_info['played']}/{period_info['total']} game days played")
     rosters=fetch_nhl_rosters()
     matched=sum(1 for p in players if name_key(p["name"]) in rosters)
     remaining={}
     for code in sorted({p["team_code"] for p in players if p.get("team_code")}):
-        try: remaining[code]=fetch_team_games(code,today)
+        try: remaining[code]=fetch_team_games(code,today,period_start,period_end,season)
         except Exception as e:
             print(f"Schedule lookup failed for {code}: {e}",file=sys.stderr)
             remaining[code]=None
@@ -226,18 +247,16 @@ def main():
         p["games_remaining"]=remaining.get(p.get("team_code"))
         if not p.get("team_code"):
             p["schedule_source"]="NHL roster match not found"
-    text=clean(soup.get_text(" ",strip=True))
-    m=re.search(r"(\d+)\s*/\s*(\d+)\s*pelipäivää pelattu",text,re.I)
-    played=int(m.group(1)) if m else None
-    total=int(m.group(2)) if m else None
+    played=period_info["played"]
+    total=period_info["total"]
     payload={"updated_at":datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds"),
-      "period":{"number":2,"start":PERIOD_START.isoformat(),"end":PERIOD_END.isoformat()},
+      "period":{"number":period_info["number"],"start":period_start.isoformat(),"end":period_end.isoformat()},
       "period_game_days":total,"period_game_days_played":played,
       "period_game_days_remaining":total-played if total is not None and played is not None else None,
       "source_status":{"hockeygm":"Official Hockey GM team filters","nhl_rosters":"NHL API (cross-check only)",
                        "nhl_schedule":"NHL API","roster_matches":matched,
                        "players_by_hgm_team":per_team_counts,
-                       "period_days":"page text" if total is not None else "not found",
+                       "period_days":"official NHL schedule page",
                        "note":"Player team comes directly from Hockey GM. games_remaining is the NHL franchise team's remaining NHL games in this Hockey GM period; it does not confirm individual availability."},
       "players":players}
     OUT.parent.mkdir(parents=True,exist_ok=True)
