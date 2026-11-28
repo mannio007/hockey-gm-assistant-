@@ -29,7 +29,7 @@ SESSION = requests.Session()
 SESSION.headers.update(HEADERS)
 
 def clean(s):
-    return re.sub(r"\\s+", " ", (s or "").replace("\\xa0"," ")).strip()
+    return re.sub(r"\s+", " ", (s or "").replace("\xa0"," ")).strip()
 
 def norm_name(s):
     s = unicodedata.normalize("NFKD", clean(s).casefold())
@@ -42,7 +42,7 @@ def name_key(s):
 def num(s):
     s=clean(s).replace("€","").replace("EUR","").replace(" ","").replace(",",".")
     if not s: return None
-    m=re.search(r"-?\\d+(?:\\.\\d+)?", s)
+    m=re.search(r"-?\d+(?:\.\d+)?", s)
     if not m: return None
     v=float(m.group())
     return int(v) if v.is_integer() else v
@@ -176,7 +176,7 @@ def main():
         if not p.get("team_code"):
             p["schedule_source"]="NHL roster match not found"
     text=clean(soup.get_text(" ",strip=True))
-    m=re.search(r"(\\d+)\\s*/\\s*(\\d+)\\s*pelipäivää pelattu",text,re.I)
+    m=re.search(r"(\d+)\s*/\s*(\d+)\s*pelipäivää pelattu",text,re.I)
     played=int(m.group(1)) if m else None
     total=int(m.group(2)) if m else None
     payload={"updated_at":datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds"),
