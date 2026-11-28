@@ -1,24 +1,19 @@
 #!/usr/bin/env python3
-"""Fetch Hockey GM data (official prices/points) and NHL team schedules.
-
-Parsing of Hockey GM is deliberately conservative. It identifies columns from table
-headers and only emits rows when player name, team, and at least one official
-stat/price column can be recognized. Never fills unknown values with guesses.
-"""
+"""Read the JavaScript-rendered Hockey GM player search with Chromium."""
 import json, re, sys
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
 from pathlib import Path
-import requests
+from playwright.sync_api import sync_playwright
 from bs4 import BeautifulSoup
+import requests
 
 HGM_URL = "https://hockeygm.fi/hockeygm/pelaajahaku"
-# Current HGM period 2; update these at period transitions.
 PERIOD_START = date(2026, 11, 5)
 PERIOD_END = date(2026, 12, 13)
 SEASON = "20262027"
 OUT = Path("data/players.json")
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; HockeyGMAssistant/1.0)"}
+HEADERS = {"User-Agent": "Mozilla/5.0"}
 TEAM_CODES = {
     "Anaheim":"ANA","Boston":"BOS","Buffalo":"BUF","Calgary":"CGY","Carolina":"CAR",
     "Chicago":"CHI","Colorado":"COL","Columbus":"CBJ","Dallas":"DAL","Detroit":"DET",
@@ -32,101 +27,127 @@ TEAM_CODES = {
 CODE_TO_NAME = {v:k for k,v in TEAM_CODES.items()}
 
 def clean(s):
-    return re.sub(r"\s+", " ", (s or "").replace("\xa0"," ")).strip()
+    return re.sub(r"\\s+", " ", (s or "").replace("\\xa0"," ")).strip()
 
 def num(s):
-    s=clean(s).replace("€","").replace("EUR","").replace(" ","")
-    s=s.replace(",",".")
+    s=clean(s).replace("€","").replace("EUR","").replace(" ","").replace(",",".")
     if not s: return None
-    try:
-        # decimal or integer
-        return float(s) if "." in s else int(s)
-    except ValueError: return None
+    m=re.search(r"-?\\d+(?:\\.\\d+)?", s)
+    if not m: return None
+    v=float(m.group())
+    return int(v) if v.is_integer() else v
+
+def fetch_html():
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        page=browser.new_page(locale="fi-FI")
+        page.goto(HGM_URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(7000)
+        # The all-teams link may load the grouped list without changing the URL.
+        links=page.locator("a")
+        for i in range(links.count()):
+            a=links.nth(i)
+            try:
+                label=clean(a.inner_text(timeout=500)).lower()
+                if "kaikkien joukkueiden" in label or "kaikki joukkueet" in label:
+                    a.click(timeout=3000)
+                    page.wait_for_timeout(4000)
+                    break
+            except Exception:
+                pass
+        html=page.content()
+        browser.close()
+        return html
+
+def infer_team(table):
+    for node in table.find_all_previous(["h1","h2","h3","h4","strong","b"], limit=12):
+        t=clean(node.get_text(" ",strip=True))
+        for team in TEAM_CODES:
+            if t.lower()==team.lower() or team.lower() in t.lower():
+                return team
+    return ""
 
 def parse_hgm():
-    response=requests.get(HGM_URL,headers=HEADERS,timeout=30)
-    response.raise_for_status()
-    soup=BeautifulSoup(response.text,"html.parser")
-    rows=[]
+    html=fetch_html()
+    soup=BeautifulSoup(html,"html.parser")
+    players=[]
     for table in soup.find_all("table"):
         trs=table.find_all("tr")
         if not trs: continue
-        header=[clean(c.get_text(" ",strip=True)).lower() for c in trs[0].find_all(["th","td"])]
-        # Find header row in first few rows, as some tables include a title row.
-        for hi,tr in enumerate(trs[:4]):
+        header_idx=None
+        header=[]
+        for hi,tr in enumerate(trs[:5]):
             h=[clean(c.get_text(" ",strip=True)).lower() for c in tr.find_all(["th","td"])]
-            if any(x in " ".join(h) for x in ["pelaaja","arvo","hgmp","piste"]):
-                header=h; start=hi+1; break
-        else: continue
-        def col(*patterns):
-            for i,h in enumerate(header):
-                if any(p in h for p in patterns): return i
+            joined=" ".join(h)
+            if ("hgmp" in joined or "hgm" in joined) and ("arvo" in joined or "hinta" in joined):
+                header_idx=hi; header=h; break
+        if header_idx is None: continue
+        def col(*terms):
+            for i,x in enumerate(header):
+                if any(term in x for term in terms): return i
             return None
-        name_i=col("pelaaja","player")
-        team_i=col("joukkue","team")
+        name_i=col("pelaaja","player","nimi")
         price_i=col("arvo","hinta","price")
         points_i=col("hgmp","hgm-piste","hgm piste","pisteet")
         games_i=col("o","ottelut","games")
         pos_i=col("pelipaikka","position")
-        if name_i is None or (price_i is None and points_i is None): continue
-        for tr in trs[start:]:
+        team=infer_team(table)
+        for tr in trs[header_idx+1:]:
             cells=[clean(c.get_text(" ",strip=True)) for c in tr.find_all(["td","th"])]
-            if not cells or len(cells)<=name_i: continue
+            if not cells: continue
+            if name_i is None:
+                # On some layouts the player-name column has no visible heading.
+                name_i=0
+            if len(cells)<=name_i: continue
             name=cells[name_i]
-            if not name or name.lower() in ("pelaaja","player"): continue
-            team=cells[team_i] if team_i is not None and team_i<len(cells) else ""
+            if not name or name.lower() in ("pelaaja","player","kaikki"): continue
             price=num(cells[price_i]) if price_i is not None and price_i<len(cells) else None
             points=num(cells[points_i]) if points_i is not None and points_i<len(cells) else None
             gp=num(cells[games_i]) if games_i is not None and games_i<len(cells) else None
-            pos=cells[pos_i] if pos_i is not None and pos_i<len(cells) else ""
-            rows.append({"name":name,"team":team,"team_code":TEAM_CODES.get(team),"position":pos,
-                         "official_price_eur":price,"hgm_points":points,"games_played":gp,
-                         "games_remaining":None,"schedule_source":"NHL API"})
-    # de-duplicate by name/team, preserving most complete entry
+            if price is None and points is None: continue
+            players.append({"name":name,"team":team,"team_code":TEAM_CODES.get(team),
+                            "position":cells[pos_i] if pos_i is not None and pos_i<len(cells) else "",
+                            "official_price_eur":price,"hgm_points":points,"games_played":gp,
+                            "games_remaining":None,"schedule_source":"NHL API"})
     unique={}
-    for p in rows:
+    for p in players:
         key=(p["name"],p["team"])
-        if key not in unique or sum(v is not None for v in p.values())>sum(v is not None for v in unique[key].values()):
-            unique[key]=p
+        unique[key]=p
     if not unique:
-        raise RuntimeError("Hockey GM page fetched, but no recognizable player table was parsed. No file overwritten.")
+        raise RuntimeError("Chromium loaded Hockey GM, but no player rows were recognized. Existing data was preserved.")
     return list(unique.values()), soup
 
 def fetch_team_games(code):
     url=f"https://api-web.nhle.com/v1/club-schedule-season/{code}/{SEASON}"
-    r=requests.get(url,headers=HEADERS,timeout=25)
-    r.raise_for_status()
-    data=r.json()
-    games=data.get("games",[])
+    r=requests.get(url,headers=HEADERS,timeout=25); r.raise_for_status()
+    games=r.json().get("games",[])
+    today=date.today().isoformat()
     return sum(1 for g in games if PERIOD_START.isoformat() <= g.get("gameDate","") <= PERIOD_END.isoformat()
-               and g.get("gameState","") not in ("OFF","FINAL","F") and g.get("gameDate","") >= date.today().isoformat())
+               and g.get("gameDate","") >= today and g.get("gameState","") not in ("OFF","FINAL","F"))
 
 def main():
-    OUT.parent.mkdir(parents=True,exist_ok=True)
-    players, soup=parse_hgm()
-    # Schedule requests once per NHL team.
+    players,soup=parse_hgm()
     remaining={}
-    for code in sorted({p.get("team_code") for p in players if p.get("team_code")}):
+    for code in sorted({p["team_code"] for p in players if p.get("team_code")}):
         try: remaining[code]=fetch_team_games(code)
         except Exception as e:
             print(f"Schedule lookup failed for {code}: {e}",file=sys.stderr)
             remaining[code]=None
-    for p in players:
-        p["games_remaining"]=remaining.get(p.get("team_code"))
-    period_text=clean(soup.get_text(" ",strip=True))
-    m=re.search(r"(\d+)\s*/\s*(\d+)\s*pelipäivää pelattu",period_text,re.I)
+    for p in players: p["games_remaining"]=remaining.get(p.get("team_code"))
+    text=clean(soup.get_text(" ",strip=True))
+    m=re.search(r"(\\d+)\\s*/\\s*(\\d+)\\s*pelipäivää pelattu",text,re.I)
     played=int(m.group(1)) if m else None
     total=int(m.group(2)) if m else None
-    payload={
-        "updated_at":datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds"),
-        "period":{"number":2,"start":PERIOD_START.isoformat(),"end":PERIOD_END.isoformat()},
-        "period_game_days":total,"period_game_days_played":played,
-        "period_game_days_remaining":total-played if total is not None and played is not None else None,
-        "source_status":{"hockeygm":"parsed","nhl_schedule":"NHL API","period_days":"page text" if total else "not found"},
-        "players":players
-    }
+    payload={"updated_at":datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds"),
+      "period":{"number":2,"start":PERIOD_START.isoformat(),"end":PERIOD_END.isoformat()},
+      "period_game_days":total,"period_game_days_played":played,
+      "period_game_days_remaining":total-played if total is not None and played is not None else None,
+      "source_status":{"hockeygm":"Chromium-rendered page","nhl_schedule":"NHL API",
+                       "period_days":"page text" if total is not None else "not found",
+                       "note":"games_remaining is team schedule remaining, not confirmed individual availability"},
+      "players":players}
+    OUT.parent.mkdir(parents=True,exist_ok=True)
     OUT.write_text(json.dumps(payload,ensure_ascii=False,indent=2),encoding="utf-8")
-    print(f"Saved {len(players)} player rows to {OUT}")
+    print(f"Saved {len(players)} Hockey GM player rows to {OUT}")
 
-if __name__=="__main__":
-    main()
+if __name__=="__main__": main()
