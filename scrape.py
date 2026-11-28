@@ -135,7 +135,7 @@ def parse_hgm_table(html, team):
             return None
         name_i = col("pelaaja", "player", "nimi")
         price_i = col("arvo", "hinta", "price")
-        points_i = col("hgmp", "hgm-piste", "hgm piste", "pisteet")
+        points_i = next((i for i, x in enumerate(header) if x.strip() == "hgmp"), None)
         games_i = next((i for i, x in enumerate(header) if x.strip() == "o"), col("ottelut", "games"))
         print("HGM_TABLE_HEADER", team, header, "indices", {"name":name_i,"price":price_i,"points":points_i,"games":games_i})
         for tr in trs[header_idx + 1:]:
