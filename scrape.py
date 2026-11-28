@@ -198,23 +198,63 @@ def fetch_nhl_rosters():
     return {k:v[0] for k,v in found.items() if len(v)==1}
 
 
-def inspect_dailyfaceoff_goalies():
-    """Inspect Daily Faceoff text and embedded page data before wiring the live ticker."""
+def fetch_dailyfaceoff_goalies():
+    """Read the current Daily Faceoff slate; never invent an unlisted starter."""
     url = "https://www.dailyfaceoff.com/starting-goalies"
     r = SESSION.get(url, timeout=40)
     r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
-    print(f"DAILYFACEOFF HTTP {r.status_code}; bytes={len(r.text)}")
-    print("DAILYFACEOFF TITLE:", clean(soup.title.get_text(" ", strip=True)) if soup.title else "none")
-    lines = [clean(x) for x in soup.get_text("\\n").splitlines() if clean(x)]
-    print("DAILYFACEOFF LINES:")
-    for line in lines[:180]:
-        if len(line) <= 180:
-            print("DFO_LINE", line)
-    for script in soup.find_all("script"):
-        body = script.string or script.get_text()
-        if body and ("__NEXT_DATA__" in str(script) or "startingGoalies" in body or "starting-goalies" in body):
-            print("DFO_DATA_SCRIPT", script.get("id"), script.get("type"), (body or "")[:12000])
+    lines = [clean(x) for x in soup.get_text("\n").splitlines() if clean(x)]
+    games = []
+    match_re = re.compile(r"^(.+?)\s+at\s+(.+?)$", re.I)
+    time_re = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
+    statuses = {"Confirmed", "Likely", "Unconfirmed"}
+    for i, line in enumerate(lines):
+        match = match_re.match(line)
+        if not match:
+            continue
+        away, home = match.groups()
+        end = next((j for j in range(i + 1, len(lines)) if match_re.match(lines[j])), len(lines))
+        block = lines[i + 1:end]
+        game_time = next((x for x in block if time_re.match(x)), None)
+        goalie_names, goalie_statuses = [], []
+        for j, value in enumerate(block):
+            if value not in statuses:
+                continue
+            goalie_statuses.append(value)
+            name = None
+            for k in range(j - 1, max(-1, j - 9), -1):
+                candidate = re.sub(r"^Image:\s*", "", block[k]).strip()
+                if (not candidate or candidate in statuses or candidate == "Show More"
+                    or time_re.match(candidate) or re.match(r"^(W-L-OTL|GAA:|SV%:|SO:|Cap|Length|Expires)", candidate)
+                    or candidate.isdigit()):
+                    continue
+                if candidate.lower() in ("line combos", "news", "stats", "schedule"):
+                    continue
+                name = candidate
+                break
+            goalie_names.append(name)
+        if not goalie_names and not goalie_statuses:
+            continue
+        # The page lists the away goalie first and the home goalie second.
+        while len(goalie_names) < 2:
+            goalie_names.append(None)
+        while len(goalie_statuses) < 2:
+            goalie_statuses.append("Unconfirmed")
+        games.append({
+            "away_team": away, "home_team": home, "game_time_utc": game_time,
+            "away_goalie": goalie_names[0], "away_status": goalie_statuses[0],
+            "home_goalie": goalie_names[1], "home_status": goalie_statuses[1],
+        })
+    if not games:
+        raise RuntimeError("Daily Faceoff page loaded, but no game/goalie cards were recognized.")
+    print(f"Daily Faceoff: parsed {len(games)} games from {url}")
+    for game in games:
+        print("DFO_GAME", game["away_team"], "at", game["home_team"],
+              "|", game["away_goalie"], game["away_status"],
+              "|", game["home_goalie"], game["home_status"])
+    return games
+
 def inspect_gmkoutsi_periods():
     url = "https://gmkoutsi.com/nhl-pelipaivakalenteri/"
     r = SESSION.get(url, timeout=30)
@@ -264,7 +304,13 @@ def fetch_team_games(code, today, period_start, period_end, season):
                and g.get("gameState","") not in ("OFF","FINAL","F"))
 
 def main():
-    inspect_dailyfaceoff_goalies()
+    try:
+        goalies = fetch_dailyfaceoff_goalies()
+        goalies_updated_at = datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds")
+    except Exception as e:
+        print(f"Daily Faceoff lookup failed: {e}", file=sys.stderr)
+        goalies = []
+        goalies_updated_at = None
     inspect_gmkoutsi_periods()
     players,soup,per_team_counts=parse_hgm()
     today=datetime.now(ZoneInfo("Europe/Helsinki")).date()
@@ -287,7 +333,12 @@ def main():
             p["schedule_source"]="NHL roster match not found"
     played=period_info["played"]
     total=period_info["total"]
+    previous = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
+    if not goalies and previous.get("goalies"):
+        goalies = previous["goalies"]
+        goalies_updated_at = previous.get("goalies_updated_at")
     payload={"updated_at":datetime.now(ZoneInfo("Europe/Helsinki")).isoformat(timespec="seconds"),
+      "goalies":goalies,"goalies_updated_at":goalies_updated_at,
       "period":{"number":period_info["number"],"start":period_start.isoformat(),"end":period_end.isoformat()},
       "period_game_days":total,"period_game_days_played":played,
       "period_game_days_remaining":total-played if total is not None and played is not None else None,
