@@ -75,12 +75,12 @@ def fetch_hgm_pages():
                 cb = team_inputs.nth(indexes[other])
                 try:
                     if other != team and cb.is_checked():
-                        cb.uncheck(force=True)
+                        cb.evaluate("(el) => { el.checked = false; el.dispatchEvent(new Event('change', {bubbles:true})); }")
                 except Exception:
                     pass
             cb = team_inputs.nth(indexes[team])
             if not cb.is_checked():
-                cb.check(force=True)
+                cb.evaluate("(el) => { el.checked = true; el.dispatchEvent(new Event('change', {bubbles:true})); }")
             page.wait_for_timeout(900)
             html = page.content()
             pages[team] = html
@@ -89,7 +89,7 @@ def fetch_hgm_pages():
             print(f"Hockey GM {team}: captured page, table rows approx {count}")
             cb = page.locator('input[type="checkbox"]').nth(indexes[team])
             if cb.is_checked():
-                cb.uncheck(force=True)
+                cb.evaluate("(el) => { el.checked = false; el.dispatchEvent(new Event('change', {bubbles:true})); }")
             page.wait_for_timeout(250)
         browser.close()
     return pages, period_soup
